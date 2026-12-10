@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+.env
+
+# Raw Kaggle zip & large raw CSVs (optional: keep README instructions in data/raw)
+data/raw/*.zip
+data/raw/*.csv
+
+# Node / React Web Companion
+web/node_modules/
+web/dist/
+web/.vite/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/

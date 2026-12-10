@@ -1,0 +1,230 @@
+// =============================================================================
+// Olist Sales & Customer Insights - Complete Power BI DAX Measures Library
+// =============================================================================
+// Authoritative Model Assumptions:
+//   - FactSales (order-item grain) relates *:1 to DimDate[date_key], DimCustomer[customer_id],
+//     DimProduct[product_id], DimSeller[seller_id], DimGeography[geography_key], DimOrderStatus[order_status_key].
+//   - FactPayments (order-payment grain) & FactReviews (review-order grain) relate *:1
+//     to conformed dimensions ONLY. Fact tables are NEVER joined directly to each other.
+//   - DimDate is marked as Date Table on DimDate[full_date].
+// =============================================================================
+
+
+// -----------------------------------------------------------------------------
+// 1. CORE REVENUE & VOLUME KPIs
+// -----------------------------------------------------------------------------
+
+[Total Revenue] =
+SUM(FactSales[total_item_value])
+
+[Product Revenue] =
+SUM(FactSales[price])
+
+[Freight Revenue] =
+SUM(FactSales[freight_value])
+
+[Total Orders] =
+DISTINCTCOUNT(FactSales[order_id])
+
+[Total Placed Orders] =
+DISTINCTCOUNT(FactOrders[order_id])
+
+[Total Customers] =
+DISTINCTCOUNT(DimCustomer[customer_unique_id])
+
+[Total Quantity Sold] =
+COUNTROWS(FactSales)
+
+[Average Order Value] =
+DIVIDE([Total Revenue], [Total Orders], 0)
+
+[Average Selling Price] =
+DIVIDE([Product Revenue], [Total Quantity Sold], 0)
+
+[Total Payment Value] =
+SUM(FactPayments[payment_value])
+
+
+// -----------------------------------------------------------------------------
+// 2. TIME INTELLIGENCE & GROWTH MEASURES
+// -----------------------------------------------------------------------------
+
+[Year-to-Date Revenue] =
+TOTALYTD([Total Revenue], DimDate[full_date])
+
+[Month-to-Date Revenue] =
+TOTALMTD([Total Revenue], DimDate[full_date])
+
+[Previous Month Revenue] =
+CALCULATE(
+    [Total Revenue],
+    PREVIOUSMONTH(DimDate[full_date])
+)
+
+[Month-over-Month Growth] =
+VAR CurrentRev = [Total Revenue]
+VAR PrevRev = [Previous Month Revenue]
+RETURN
+    IF(
+        NOT ISBLANK(PrevRev) && PrevRev > 0,
+        DIVIDE(CurrentRev - PrevRev, PrevRev),
+        BLANK()
+    )
+
+[Revenue Growth Percentage] =
+[Month-over-Month Growth]
+
+
+// -----------------------------------------------------------------------------
+// 3. CONTRIBUTION & RANKING MEASURES
+// -----------------------------------------------------------------------------
+
+[Revenue Contribution Percentage] =
+VAR CurrentRevenue = [Total Revenue]
+VAR AllSelectedRevenue =
+    CALCULATE(
+        [Total Revenue],
+        ALLSELECTED(DimProduct)
+    )
+RETURN
+    DIVIDE(CurrentRevenue, AllSelectedRevenue, 0)
+
+[Top 10 Products Revenue] =
+CALCULATE(
+    [Total Revenue],
+    KEEPFILTERS(
+        TOPN(
+            10,
+            ALLSELECTED(DimProduct[product_id]),
+            [Total Revenue],
+            DESC
+        )
+    )
+)
+
+[Product Revenue Rank] =
+IF(
+    HASONEVALUE(DimProduct[product_id]),
+    RANKX(
+        ALLSELECTED(DimProduct[product_id]),
+        [Total Revenue],
+        ,
+        DESC,
+        DENSE
+    )
+)
+
+
+// -----------------------------------------------------------------------------
+// 4. CUSTOMER RETENTION & LIFETIME VALUE PROXY
+// -----------------------------------------------------------------------------
+
+[Repeat Customers] =
+CALCULATE(
+    DISTINCTCOUNT(DimCustomer[customer_unique_id]),
+    FILTER(
+        VALUES(DimCustomer[customer_unique_id]),
+        CALCULATE(DISTINCTCOUNT(FactOrders[order_id])) >= 2
+    )
+)
+
+[New / One-Time Customers] =
+[Total Customers] - [Repeat Customers]
+
+[Repeat Customer Rate] =
+DIVIDE([Repeat Customers], [Total Customers], 0)
+
+[Orders per Customer] =
+DIVIDE([Total Placed Orders], [Total Customers], 0)
+
+[Customer Lifetime Value Proxy] =
+// Observed gross revenue per unique customer within the 2016-2018 historical window
+DIVIDE([Total Revenue], [Total Customers], 0)
+
+
+// -----------------------------------------------------------------------------
+// 5. OPERATIONAL & DELIVERY PERFORMANCE
+// -----------------------------------------------------------------------------
+
+[Delivered Orders] =
+CALCULATE(
+    DISTINCTCOUNT(FactOrders[order_id]),
+    DimOrderStatus[order_status] = "delivered"
+)
+
+[Canceled Orders] =
+CALCULATE(
+    DISTINCTCOUNT(FactOrders[order_id]),
+    DimOrderStatus[order_status] = "canceled"
+)
+
+[Order Cancellation Rate] =
+DIVIDE([Canceled Orders], [Total Placed Orders], 0)
+
+[Average Delivery Days] =
+CALCULATE(
+    AVERAGE(FactOrders[delivery_days]),
+    DimOrderStatus[order_status] = "delivered",
+    NOT ISBLANK(FactOrders[delivery_days])
+)
+
+[Delivery Delay Days] =
+// Positive = delivered after estimated date; Negative/Zero = early or on-time
+CALCULATE(
+    AVERAGE(FactOrders[delivery_delay_days]),
+    DimOrderStatus[order_status] = "delivered",
+    NOT ISBLANK(FactOrders[delivery_delay_days])
+)
+
+[Late Delivered Orders] =
+CALCULATE(
+    DISTINCTCOUNT(FactOrders[order_id]),
+    DimOrderStatus[order_status] = "delivered",
+    FactOrders[is_late_delivery] = TRUE()
+)
+
+[On-Time Delivery Rate] =
+VAR DeliveredWithSLA =
+    CALCULATE(
+        DISTINCTCOUNT(FactOrders[order_id]),
+        DimOrderStatus[order_status] = "delivered",
+        NOT ISBLANK(FactOrders[is_late_delivery])
+    )
+VAR OnTimeOrders =
+    CALCULATE(
+        DISTINCTCOUNT(FactOrders[order_id]),
+        DimOrderStatus[order_status] = "delivered",
+        FactOrders[is_late_delivery] = FALSE()
+    )
+RETURN
+    DIVIDE(OnTimeOrders, DeliveredWithSLA, 0)
+
+[Late Delivery Percentage] =
+1 - [On-Time Delivery Rate]
+
+
+// -----------------------------------------------------------------------------
+// 6. CUSTOMER SATISFACTION (REVIEWS)
+// -----------------------------------------------------------------------------
+
+[Total Reviews] =
+COUNTROWS(FactReviews)
+
+[Average Review Score] =
+AVERAGE(FactReviews[review_score])
+
+[Negative Reviews] =
+CALCULATE(
+    COUNTROWS(FactReviews),
+    FactReviews[is_negative_review] = TRUE()
+)
+
+[Negative Review Percentage] =
+DIVIDE([Negative Reviews], [Total Reviews], 0)
+
+[Five-Star Review Percentage] =
+DIVIDE(
+    CALCULATE(COUNTROWS(FactReviews), FactReviews[review_score] = 5),
+    [Total Reviews],
+    0
+)

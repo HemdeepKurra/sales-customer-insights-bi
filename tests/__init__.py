@@ -1,0 +1,1 @@
+"""Automated BI validation tests."""

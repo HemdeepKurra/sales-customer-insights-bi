@@ -1,0 +1,9 @@
+order_status_key,order_status,status_group,is_revenue_eligible,status_description
+1,delivered,Fulfilled,True,Order delivered to customer
+2,shipped,In Transit,True,"Order handed to carrier, in transit"
+3,invoiced,Processing,True,Invoice issued prior to shipping
+4,processing,Processing,True,Order currently being prepared
+5,approved,Processing,True,"Payment approved, awaiting fulfillment"
+6,created,Processing,False,Order created in checkout
+7,canceled,Cancelled / Unavailable,False,Order canceled
+8,unavailable,Cancelled / Unavailable,False,Product stock unavailable
